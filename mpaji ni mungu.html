@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Swahili Kanga - 3D Textile Artifact</title>
+    <style>
+        :root {
+            --bg: #1a1410;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: var(--bg);
+            overflow: hidden;
+            font-family: 'Georgia', 'Times New Roman', serif;
+            height: 100vh;
+            width: 100vw;
+            cursor: grab;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body:active {
+            cursor: grabbing;
+        }
+
+        body.grabbing {
+            cursor: grabbing;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        /* Overlay UI */
+        .overlay {
+            position: fixed;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .overlay-top {
+            top: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+        }
+
+        .overlay-title {
+            font-size: clamp(1.2rem, 2.5vw, 1.8rem);
+            color: #f0d9a0;
+            letter-spacing: 0.12em;
+            text-shadow: 0 0 30px rgba(200, 150, 60, 0.5), 0 2px 8px rgba(0, 0, 0, 0.7);
+            font-weight: normal;
+            line-height: 1.3;
+        }
+
+        .overlay-subtitle {
+            font-size: clamp(0.7rem, 1.3vw, 0.9rem);
+            color: #c4a87c;
+            letter-spacing: 0.2em;
+            margin-top: 0.3rem;
+            text-shadow: 0 0 15px rgba(180, 130, 60, 0.4);
+        }
+
+        .overlay-bottom {
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+        }
+
+        .overlay-hint {
+            font-size: clamp(0.65rem, 1.1vw, 0.8rem);
+            color: #8a7560;
+            letter-spacing: 0.08em;
+            animation: hintPulse 4s ease-in-out infinite;
+        }
+
+        @keyframes hintPulse {
+            0%,
+            100% {
+                opacity: 0.4;
+            }
+            50% {
+                opacity: 0.85;
+            }
+        }
+
+        /* Subtle vignette */
+        .vignette {
+            position: fixed;
+            inset: 0;
+            z-index: 5;
+            pointer-events: none;
+            background: radial-gradient(ellipse at center, transparent 55%, rgba(10, 8, 5, 0.55) 100%);
+        }
+
+        /* Responsive */
+        @media (max-width: 600px) {
+            .overlay-top {
+                top: 1.2rem;
+            }
+            .overlay-bottom {
+                bottom: 1.2rem;
+            }
+            .overlay-title {
+                letter-spacing: 0.08em;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+    <div class="vignette"></div>
+
+    <div class="overlay overlay-top">
+        <h1 class="overlay-title">Kanga ya Hekima</h1>
+        <p class="overlay-subtitle">SWAHILI TEXTILE ARTIFACT</p>
+    </div>
+
+    <div class="overlay overlay-bottom">
+        <p class="overlay-hint">⋆ Drag to rotate &bull; Scroll to zoom &bull; Right-drag to pan ⋆</p>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // ─────────────────────────────────────
+        // 1. GENERATE KANGA TEXTURE ON CANVAS
+        // ─────────────────────────────────────
+        function createKangaTexture() {
+            const canvas = document.createElement('canvas');
+            const W = 1200;
+            const H = 800;
+            canvas.width = W;
+            canvas.height = H;
+            const ctx = canvas.getContext('2d');
+
+            // ── Color Palette ─────────────────
+            const maroon = '#7B1A1A';
+            const maroonDark = '#5C0E0E';
+            const maroonLight = '#9B2D2D';
+            const gold = '#D4A017';
+            const goldLight = '#E8C547';
+            const goldDark = '#A07810';
+            const cream = '#F7F1E3';
+            const creamWarm = '#FDF5E6';
+            const ink = '#1A0808';
+            const whiteSoft = '#FEFAF5';
+
+            // ── Background ─────────────────
+            ctx.fillStyle = maroon;
+            ctx.fillRect(0, 0, W, H);
+
+            // ── Subtle fabric texture overlay ──
+            ctx.save();
+            ctx.globalAlpha = 0.04;
+            for (let tx = 0; tx < W; tx += 6) {
+                for (let ty = 0; ty < H; ty += 6) {
+                    const brightness = 200 + Math.random() * 55;
+                    ctx.fillStyle = `rgb(${brightness},${brightness * 0.7},${brightness * 0.5})`;
+                    ctx.fillRect(tx, ty, 5, 5);
+                }
+            }
+            ctx.restore();
+
+            // ── Border dimensions ──────────
+            const borderOuter = 10;
+            const borderMain = 105;
+            const borderInner = 6;
+            const totalBorder = borderOuter + borderMain + borderInner;
+            // Outer border rect
+            const bx0 = totalBorder;
+            const by0 = totalBorder;
+            const bx1 = W - totalBorder;
+            const by1 = H - totalBorder;
+
+            // ── Outer dark border ──────────
+            ctx.fillStyle = ink;
+            ctx.fillRect(bx0 - borderOuter - borderInner, by0 - borderOuter - borderInner,
+                bx1 - bx0 + 2 * (borderOuter + borderInner), borderOuter); // top
+            ctx.fillRect(bx0 - borderOuter - borderInner, by1 + borderInner,
+                bx1 - bx0 + 2 * (borderOuter + borderInner), borderOuter); // bottom
+            ctx.fillRect(bx0 - borderOuter - borderInner, by0 - borderOuter - borderInner,
+                borderOuter, by1 - by0 + 2 * (borderOuter + borderInner)); // left
+            ctx.fillRect(bx1 + borderInner, by0 - borderOuter - borderInner,
+                borderOuter, by1 - by0 + 2 * (borderOuter + borderInner)); // right
+
+            // ── Main gold border background ──
+            const goldBorderRect = {
+                x: bx0 - borderInner,
+                y: by0 - borderInner,
+                w: bx1 - bx0 + 2 * borderInner,
+                h: borderMain
+            };
+
+            // Top gold border
+            ctx.fillStyle = gold;
+            ctx.fillRect(bx0 - borderInner, by0 - borderMain - borderInner,
+                bx1 - bx0 + 2 * borderInner, borderMain);
+            // Bottom gold border
+            ctx.fillRect(bx0 - borderInner, by1 + borderInner,
+                bx1 - bx0 + 2 * borderInner, borderMain);
+            // Left gold border
+            ctx.fillRect(bx0 - borderMain - borderInner, by0 - borderInner,
+                borderMain, by1 - by0 + 2 * borderInner);
+            // Right gold border
+            ctx.fillRect(bx1 + borderInner, by0 - borderInner,
+                borderMain, by1 - by0 + 2 * borderInner);
+
+            // ── Inner thin border line ─────
+            ctx.strokeStyle = goldDark;
+            ctx.lineWidth = borderInner;
+            ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+
+            // ── Diamond pattern in borders ──
+            function drawBorderDiamonds(ox, oy, bw, bh, horizontal) {
+                ctx.save();
+                const diamondW = horizontal ? 38 : 34;
+                const diamondH = horizontal ? 28 : 36;
+                const spacing = horizontal ? 52 : 48;
+                const count = horizontal ? Math.floor(bw / spacing) : Math.floor(bh / spacing);
+                const offset = horizontal ?
+                    (bw - count * spacing) / 2 + spacing / 2 :
+                    (bh - count * spacing) / 2 + spacing / 2;
+
+                for (let i = 0; i < count; i++) {
+                    const cx = horizontal ? ox + offset + i * spacing : ox + bw / 2;
+                    const cy = horizontal ? oy + bh / 2 : oy + offset + i * spacing;
+
+                    // Diamond shadow
+                    ctx.fillStyle = goldDark;
+                    ctx.beginPath();
+                    if (horizontal) {
+                        ctx.moveTo(cx, cy - diamondH / 2 + 2);
+                        ctx.lineTo(cx + diamondW / 2 + 1, cy + 2);
+                        ctx.lineTo(cx, cy + diamondH / 2 + 2);
+                        ctx.lineTo(cx - diamondW / 2 - 1, cy + 2);
+                    } else {
+                        ctx.moveTo(cx - diamondW / 2 + 2, cy);
+                        ctx.lineTo(cx + 2, cy - diamondH / 2 - 1);
+                        ctx.lineTo(cx + diamondW / 2 + 2, cy);
+                        ctx.lineTo(cx + 2, cy + diamondH / 2 + 1);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // Diamond main
+                    ctx.fillStyle = goldLight;
+                    ctx.beginPath();
+                    if (horizontal) {
+                        ctx.moveTo(cx, cy - diamondH / 2);
+                        ctx.lineTo(cx + diamondW / 2, cy);
+                        ctx.lineTo(cx, cy + diamondH / 2);
+                        ctx.lineTo(cx - diamondW / 2, cy);
+                    } else {
+                        ctx.moveTo(cx - diamondW / 2, cy);
+                        ctx.lineTo(cx, cy - diamondH / 2);
+                        ctx.lineTo(cx + diamondW / 2, cy);
+                        ctx.lineTo(cx, cy + diamondH / 2);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // Inner dot
+                    ctx.fillStyle = maroonDark;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Tiny gold center
+                    ctx.fillStyle = cream;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            // Draw diamonds on all four borders
+            drawBorderDiamonds(bx0 - borderInner, by0 - borderMain - borderInner,
+                bx1 - bx0 + 2 * borderInner, borderMain, true); // top
+            drawBorderDiamonds(bx0 - borderInner, by1 + borderInner,
+                bx1 - bx0 + 2 * borderInner, borderMain, true); // bottom
+            drawBorderDiamonds(bx0 - borderMain - borderInner, by0 - borderInner,
+                borderMain, by1 - by0 + 2 * borderInner, false); // left
+            drawBorderDiamonds(bx1 + borderInner, by0 - borderInner,
+                borderMain, by1 - by0 + 2 * borderInner, false); // right
+
+            // ── Corner ornaments ────────────
+            function drawCornerOrnament(cx, cy, size) {
+                ctx.save();
+                // Outer flourish
+                ctx.fillStyle = goldLight;
+                ctx.beginPath();
+                ctx.arc(cx, cy, size * 0.7, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = gold;
+                ctx.beginPath();
+                ctx.arc(cx, cy, size * 0.5, 0, Math.PI * 2);
+                ctx.fill();
+                // Inner rosette
+                ctx.fillStyle = maroonDark;
+                ctx.beginPath();
+                ctx.arc(cx, cy, size * 0.28, 0, Math.PI * 2);
+                ctx.fill();
+                // Petal hints
+                ctx.fillStyle = goldDark;
+                for (let p = 0; p < 6; p++) {
+                    const angle = (p / 6) * Math.PI * 2;
+                    const px = cx + Math.cos(angle) * size * 0.4;
+                    const py = cy + Math.sin(angle) * size * 0.4;
+                    ctx.beginPath();
+                    ctx.arc(px, py, size * 0.15, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.fillStyle = cream;
+                ctx.beginPath();
+                ctx.arc(cx, cy, size * 0.12, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            const cornerSize = 38;
+            drawCornerOrnament(bx0, by0, cornerSize); // top-left
+            drawCornerOrnament(bx1, by0, cornerSize); // top-right
+            drawCornerOrnament(bx0, by1, cornerSize); // bottom-left
+            drawCornerOrnament(bx1, by1, cornerSize); // bottom-right
+
+            // ── Central panel area ─────────
+            const cpx0 = bx0;
+            const cpy0 = by0;
+            const cpW = bx1 - bx0;
+            const cpH = by1 - by0;
+
+            // ── Subtle central background texture ──
+            ctx.save();
+            ctx.globalAlpha = 0.06;
+            for (let dx = cpx0; dx < cpx0 + cpW; dx += 16) {
+                for (let dy = cpy0; dy < cpy0 + cpH; dy += 16) {
+                    if (Math.random() < 0.3) {
+                        ctx.fillStyle = Math.random() < 0.5 ? goldLight : cream;
+                        ctx.beginPath();
+                        ctx.arc(dx + 8, dy + 8, 3 + Math.random() * 5, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+            ctx.restore();
+
+            // ── Central large medallion ────
+            const centerX = cpx0 + cpW / 2;
+            const centerY = cpy0 + cpH * 0.42;
+
+            function drawCentralMedallion(cx, cy, radius) {
+                ctx.save();
+                // Outer ring
+                const ringGrad = ctx.createRadialGradient(cx, cy, radius * 0.7, cx, cy, radius);
+                ringGrad.addColorStop(0, goldLight);
+                ringGrad.addColorStop(0.5, gold);
+                ringGrad.addColorStop(1, goldDark);
+                ctx.fillStyle = ringGrad;
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Inner ring
+                ctx.fillStyle = maroon;
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius * 0.72, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Decorative ring
+                ctx.strokeStyle = goldLight;
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius * 0.55, 0, Math.PI * 2);
+                ctx.stroke();
+
+                // Scalloped inner pattern
+                const scallops = 12;
+                for (let s = 0; s < scallops; s++) {
+                    const angle = (s / scallops) * Math.PI * 2;
+                    const sx = cx + Math.cos(angle) * radius * 0.45;
+                    const sy = cy + Math.sin(angle) * radius * 0.45;
+                    ctx.fillStyle = s % 2 === 0 ? gold : goldLight;
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, radius * 0.13, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Center
+                ctx.fillStyle = maroonDark;
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius * 0.22, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = cream;
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius * 0.08, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Radiating lines
+                ctx.strokeStyle = goldDark;
+                ctx.lineWidth = 1;
+                for (let r = 0; r < 16; r++) {
+                    const angle = (r / 16) * Math.PI * 2;
+                    ctx.beginPath();
+                    ctx.moveTo(cx + Math.cos(angle) * radius * 0.3, cy + Math.sin(angle) * radius * 0.3);
+                    ctx.lineTo(cx + Math.cos(angle) * radius * 0.65, cy + Math.sin(angle) * radius * 0.65);
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+
+            drawCentralMedallion(centerX, centerY, 95);
+
+            // ── Side medallions ────────────
+            drawCentralMedallion(centerX - 180, centerY + 15, 48);
+            drawCentralMedallion(centerX + 180, centerY + 15, 48);
+
+            // ── Small scattered motifs ─────
+            function drawSmallFloret(fx, fy, size) {
+                ctx.save();
+                ctx.fillStyle = gold;
+                for (let p = 0; p < 5; p++) {
+                    const angle = (p / 5) * Math.PI * 2 - Math.PI / 2;
+                    const px = fx + Math.cos(angle) * size * 0.6;
+                    const py = fy + Math.sin(angle) * size * 0.6;
+                    ctx.beginPath();
+                    ctx.arc(px, py, size * 0.3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.fillStyle = maroonDark;
+                ctx.beginPath();
+                ctx.arc(fx, fy, size * 0.25, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = cream;
+                ctx.beginPath();
+                ctx.arc(fx, fy, size * 0.1, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // Scatter small florets
+            const floretPositions = [
+                [centerX - 280, centerY - 70],
+                [centerX + 280, centerY - 70],
+                [centerX - 140, centerY - 100],
+                [centerX + 140, centerY - 100],
+                [centerX, centerY - 130],
+                [centerX - 310, centerY + 80],
+                [centerX + 310, centerY + 80],
+                [centerX - 200, centerY + 120],
+                [centerX + 200, centerY + 120],
+                [centerX - 60, centerY + 100],
+                [centerX + 60, centerY + 100],
+            ];
+
+            floretPositions.forEach(([fx, fy]) => {
+                drawSmallFloret(fx, fy, 16 + Math.random() * 8);
+            });
+
+            // ── Text band ──────────────────
+            const bandY = cpy0 + cpH * 0.72;
+            const bandH = 56;
+            const bandW = cpW * 0.7;
+            const bandX = cpx0 + cpW * 0.15;
+
+            // Band background with slight texture
+            const bandGrad = ctx.createLinearGradient(bandX, bandY, bandX, bandY + bandH);
+            bandGrad.addColorStop(0, creamWarm);
+            bandGrad.addColorStop(0.5, cream);
+            bandGrad.addColorStop(1, '#F0E8D5');
+            ctx.fillStyle = bandGrad;
+            ctx.fillRect(bandX, bandY, bandW, bandH);
+
+            // Band border lines
+            ctx.strokeStyle = goldDark;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(bandX, bandY, bandW, bandH);
+            ctx.strokeStyle = goldLight;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(bandX + 3, bandY + 3, bandW - 6, bandH - 6);
+
+            // Band decorative dots
+            const dotSpacing = 28;
+            const dotCount = Math.floor(bandW / dotSpacing);
+            const dotOffset = (bandW - dotCount * dotSpacing) / 2 + dotSpacing / 2;
+            for (let d = 0; d < dotCount - 1; d++) {
+                const dx = bandX + dotOffset + d * dotSpacing;
+                ctx.fillStyle = gold;
+                ctx.beginPath();
+                ctx.arc(dx, bandY + bandH / 2, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // ── Swahili Proverb Text ───────
+            const proverb = 'MPAJI NI MUNGU';
+            ctx.fillStyle = ink;
+            ctx.font = 'bold 34px "Georgia", "Times New Roman", "Palatino", serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(proverb, bandX + bandW / 2, bandY + bandH / 2);
+
+            // ── Small decorative text above band ──
+            ctx.fillStyle = gold;
+            ctx.font = 'italic 16px "Georgia", "Times New Roman", serif';
+            ctx.fillText('✦', centerX, bandY - 16);
+
+            // ── Bottom small dots pattern in central area ──
+            const dotRowY = bandY + bandH + 30;
+            for (let dx = cpx0 + 40; dx < cpx0 + cpW - 40; dx += 22) {
+                ctx.fillStyle = (Math.floor(dx / 22) % 3 === 0) ? goldLight : goldDark;
+                ctx.beginPath();
+                ctx.arc(dx, dotRowY, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // ── Very subtle overall aging/warmth ──
+            ctx.save();
+            ctx.globalAlpha = 0.03;
+            ctx.fillStyle = '#3D1A00';
+            ctx.fillRect(0, 0, W, H);
+            ctx.restore();
+
+            // ── Subtle vignette on texture ──
+            const vignetteGrad = ctx.createRadialGradient(W / 2, H / 2, W * 0.35, W / 2, H / 2, W * 0.75);
+            vignetteGrad.addColorStop(0, 'transparent');
+            vignetteGrad.addColorStop(1, 'rgba(0,0,0,0.18)');
+            ctx.fillStyle = vignetteGrad;
+            ctx.fillRect(0, 0, W, H);
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // ─────────────────────────────────────
+        // 2. THREE.JS SCENE SETUP
+        // ─────────────────────────────────────
+        const container = document.getElementById('canvas-container');
+
+        // Renderer
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        container.appendChild(renderer.domElement);
+
+        // Scene
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#1a1410');
+        scene.fog = new THREE.Fog('#1a1410', 8, 25);
+
+        // Camera
+        const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.5, 40);
+        camera.position.set(0, 0.4, 8.5);
+        camera.lookAt(0, 0, 0);
+
+        // Orbit Controls
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 0.1, 0);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.minDistance = 3.5;
+        controls.maxDistance = 14;
+        controls.maxPolarAngle = Math.PI * 0.7;
+        controls.minPolarAngle = Math.PI * 0.2;
+        controls.maxAzimuthalAngle = Math.PI * 0.85;
+        controls.minAzimuthalAngle = -Math.PI * 0.85;
+        controls.target.set(0, 0.05, 0);
+        controls.update();
+
+        // ─────────────────────────────────────
+        // 3. LIGHTING
+        // ─────────────────────────────────────
+        // Ambient
+        const ambientLight = new THREE.AmbientLight('#3a2a1a', 1.8);
+        scene.add(ambientLight);
+
+        // Key light (warm, from upper right)
+        const keyLight = new THREE.DirectionalLight('#fff5e8', 4.5);
+        keyLight.position.set(6, 5, 7);
+        keyLight.castShadow = true;
+        keyLight.shadow.mapSize.width = 2048;
+        keyLight.shadow.mapSize.height = 2048;
+        keyLight.shadow.camera.near = 0.5;
+        keyLight.shadow.camera.far = 30;
+        keyLight.shadow.camera.left = -8;
+        keyLight.shadow.camera.right = 8;
+        keyLight.shadow.camera.top = 6;
+        keyLight.shadow.camera.bottom = -6;
+        keyLight.shadow.bias = -0.0003;
+        keyLight.shadow.normalBias = 0.015;
+        keyLight.shadow.radius = 1.5;
+        scene.add(keyLight);
+
+        // Fill light (soft, from left)
+        const fillLight = new THREE.DirectionalLight('#d4c8b0', 2.2);
+        fillLight.position.set(-4, 1, 3);
+        scene.add(fillLight);
+
+        // Rim light (from behind and above)
+        const rimLight = new THREE.DirectionalLight('#ffe8c8', 2.8);
+        rimLight.position.set(0, 3, -4);
+        scene.add(rimLight);
+
+        // Subtle bottom bounce light
+        const bounceLight = new THREE.DirectionalLight('#3a2515', 1.4);
+        bounceLight.position.set(0, -2, 1.5);
+        scene.add(bounceLight);
+
+        // ─────────────────────────────────────
+        // 4. CREATE THE KANGA FABRIC
+        // ─────────────────────────────────────
+        const kangaTexture = createKangaTexture();
+        kangaTexture.colorSpace = THREE.SRGBColorSpace;
+        kangaTexture.anisotropy = 8;
+        kangaTexture.minFilter = THREE.LinearMipmapLinearFilter;
+        kangaTexture.magFilter = THREE.LinearFilter;
+        kangaTexture.generateMipmaps = true;
+
+        // Fabric material
+        const fabricMaterial = new THREE.MeshStandardMaterial({
+            map: kangaTexture,
+            roughness: 0.72,
+            metalness: 0.02,
+            side: THREE.DoubleSide,
+            color: new THREE.Color('#ffffff'),
+            envMapIntensity: 0.15,
+        });
+
+        // Fabric plane geometry (high subdivisions for wave animation)
+        const fabricWidth = 6;
+        const fabricHeight = 4;
+        const segmentsX = 60;
+        const segmentsY = 40;
+        const fabricGeometry = new THREE.PlaneGeometry(fabricWidth, fabricHeight, segmentsX, segmentsY);
+
+        // Store original vertex positions for animation
+        const originalPositions = new Float32Array(fabricGeometry.attributes.position.array);
+        const vertexCount = fabricGeometry.attributes.position.count;
+
+        const fabricMesh = new THREE.Mesh(fabricGeometry, fabricMaterial);
+        fabricMesh.castShadow = true;
+        fabricMesh.receiveShadow = true;
+        fabricMesh.position.set(0, 0, 0);
+        scene.add(fabricMesh);
+
+        // ─────────────────────────────────────
+        // 5. HANGING ROD
+        // ─────────────────────────────────────
+        const rodGeometry = new THREE.CylinderGeometry(0.09, 0.09, fabricWidth + 0.6, 32);
+        const rodMaterial = new THREE.MeshStandardMaterial({
+            color: '#3d2b1a',
+            roughness: 0.45,
+            metalness: 0.6,
+        });
+        const rod = new THREE.Mesh(rodGeometry, rodMaterial);
+        rod.rotation.z = Math.PI / 2;
+        rod.position.set(0, fabricHeight / 2 + 0.25, 0.22);
+        rod.castShadow = true;
+        rod.receiveShadow = true;
+        scene.add(rod);
+
+        // Rod finials (end caps)
+        const finialGeometry = new THREE.SphereGeometry(0.16, 24, 24);
+        const finialMaterial = new THREE.MeshStandardMaterial({
+            color: '#5c3d1e',
+            roughness: 0.35,
+            metalness: 0.7,
+        });
+
+        const finialLeft = new THREE.Mesh(finialGeometry, finialMaterial);
+        finialLeft.position.set(-fabricWidth / 2 - 0.3, fabricHeight / 2 + 0.25, 0.22);
+        finialLeft.castShadow = true;
+        scene.add(finialLeft);
+
+        const finialRight = new THREE.Mesh(finialGeometry, finialMaterial);
+        finialRight.position.set(fabricWidth / 2 + 0.3, fabricHeight / 2 + 0.25, 0.22);
+        finialRight.castShadow = true;
+        scene.add(finialRight);
+
+        // Small rings connecting fabric to rod (decorative)
+        const ringGeometry = new THREE.TorusGeometry(0.1, 0.03, 8, 16);
+        const ringMaterial = new THREE.MeshStandardMaterial({
+            color: '#c8a060',
+            roughness: 0.3,
+            metalness: 0.8,
+        });
+        const ringCount = 5;
+        for (let r = 0; r < ringCount; r++) {
+            const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+            const rx = -fabricWidth / 2 + (fabricWidth / (ringCount - 1)) * r;
+            ring.position.set(rx, fabricHeight / 2 + 0.08, 0.15);
+            ring.rotation.x = Math.PI / 2;
+            ring.castShadow = true;
+            scene.add(ring);
+        }
+
+        // ─────────────────────────────────────
+        // 6. FLOOR / PLATFORM (subtle)
+        // ─────────────────────────────────────
+        const platformGeometry = new THREE.CylinderGeometry(3.2, 3.5, 0.2, 48);
+        const platformMaterial = new THREE.MeshStandardMaterial({
+            color: '#2a1f15',
+            roughness: 0.6,
+            metalness: 0.1,
+        });
+        const platform = new THREE.Mesh(platformGeometry, platformMaterial);
+        platform.position.set(0, -fabricHeight / 2 - 0.9, 0);
+        platform.receiveShadow = true;
+        platform.castShadow = true;
+        scene.add(platform);
+
+        // ─────────────────────────────────────
+        // 7. AMBIENT PARTICLES (subtle dust motes)
+        // ─────────────────────────────────────
+        const particlesGeometry = new THREE.BufferGeometry();
+        const particlesCount = 80;
+        const particlesPositions = new Float32Array(particlesCount * 3);
+        for (let i = 0; i < particlesCount; i++) {
+            particlesPositions[i * 3] = (Math.random() - 0.5) * 8;
+            particlesPositions[i * 3 + 1] = (Math.random() - 0.5) * 6;
+            particlesPositions[i * 3 + 2] = (Math.random() - 0.5) * 4;
+        }
+        particlesGeometry.setAttribute('position', new THREE.BufferAttribute(particlesPositions, 3));
+        const particlesMaterial = new THREE.PointsMaterial({
+            color: '#d4b87a',
+            size: 0.015,
+            transparent: true,
+            opacity: 0.5,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        const particles = new THREE.Points(particlesGeometry, particlesMaterial);
+        scene.add(particles);
+
+        // ─────────────────────────────────────
+        // 8. ANIMATION LOOP
+        // ─────────────────────────────────────
+        const clock = new THREE.Clock();
+        const mouseInfluence = { x: 0, y: 0 };
+
+        // Track mouse for subtle influence on fabric wave
+        window.addEventListener('mousemove', (event) => {
+            mouseInfluence.x = (event.clientX / window.innerWidth - 0.5) * 2;
+            mouseInfluence.y = (event.clientY / window.innerHeight - 0.5) * 2;
+        });
+
+        // Also track touch
+        window.addEventListener('touchmove', (event) => {
+            if (event.touches.length > 0) {
+                mouseInfluence.x = (event.touches[0].clientX / window.innerWidth - 0.5) * 2;
+                mouseInfluence.y = (event.touches[0].clientY / window.innerHeight - 0.5) * 2;
+            }
+        }, { passive: true });
+
+        function animate(timestamp) {
+            requestAnimationFrame(animate);
+
+            const time = timestamp * 0.001;
+            const delta = Math.min(clock.getDelta(), 0.1);
+
+            controls.update();
+
+            // ── Fabric wave animation ────────
+            const positions = fabricGeometry.attributes.position.array;
+            const maxAmplitude = 0.35;
+            const waveSpeed1 = 1.3;
+            const waveSpeed2 = 0.85;
+            const waveFreqX1 = 1.6;
+            const waveFreqX2 = 2.8;
+            const waveFreqY = 1.1;
+
+            // Mouse influence subtly shifts the wave
+            const mouseShiftX = mouseInfluence.x * 0.3;
+            const mouseShiftY = mouseInfluence.y * 0.15;
+            const mouseAmpMod = 1 + Math.abs(mouseInfluence.x) * 0.35;
+
+            for (let i = 0; i < vertexCount; i++) {
+                const ox = originalPositions[i * 3];
+                const oy = originalPositions[i * 3 + 1];
+                const oz = originalPositions[i * 3 + 2];
+
+                // Normalize Y position: top = 1, bottom = 0
+                const normalizedY = (oy - (-fabricHeight / 2)) / fabricHeight;
+                // Clamp to [0, 1]
+                const yFactor = Math.max(0, Math.min(1, normalizedY));
+
+                // Displacement grows toward the bottom (power curve for natural drape)
+                const displacementFactor = Math.pow(yFactor, 1.6);
+
+                // Complex wave pattern
+                const wave1 = Math.sin(ox * waveFreqX1 + time * waveSpeed1 + mouseShiftX) *
+                    Math.cos(oy * waveFreqY + time * 0.6) * 0.7;
+                const wave2 = Math.sin(ox * waveFreqX2 - time * waveSpeed2 + mouseShiftY * 1.5) *
+                    Math.cos(oy * 1.6 + time * 1.1) * 0.5;
+                const wave3 = Math.sin(ox * 0.7 + time * 0.45) * Math.sin(oy * 2.1 + time * 0.75) * 0.3;
+
+                const combinedWave = (wave1 + wave2 + wave3) * maxAmplitude * displacementFactor * mouseAmpMod;
+
+                // Top edge stays nearly fixed (very subtle movement)
+                const edgeClamp = yFactor < 0.06 ? yFactor / 0.06 : 1;
+                const finalDisplacement = combinedWave * edgeClamp;
+
+                positions[i * 3 + 2] = oz + finalDisplacement;
+            }
+
+            fabricGeometry.attributes.position.needsUpdate = true;
+            fabricGeometry.computeVertexNormals();
+
+            // ── Subtle particle animation ───
+            const particlePositions = particlesGeometry.attributes.position.array;
+            for (let i = 0; i < particlesCount; i++) {
+                const py = particlePositions[i * 3 + 1];
+                particlePositions[i * 3 + 1] += Math.sin(time * 0.7 + i * 0.5) * 0.003;
+                particlePositions[i * 3] += Math.cos(time * 0.6 + i * 0.4) * 0.002;
+                // Wrap particles
+                if (Math.abs(particlePositions[i * 3 + 1]) > 3.5) particlePositions[i * 3 + 1] *= -0.95;
+                if (Math.abs(particlePositions[i * 3]) > 4.5) particlePositions[i * 3] *= -0.95;
+            }
+            particlesGeometry.attributes.position.needsUpdate = true;
+
+            // Subtle light animation
+            const lightWarmth = 1 + Math.sin(time * 0.3) * 0.08;
+            keyLight.intensity = 4.5 * lightWarmth;
+            rimLight.intensity = 2.8 * (1 + Math.cos(time * 0.35) * 0.06);
+
+            // Render
+            renderer.render(scene, camera);
+        }
+
+        // ─────────────────────────────────────
+        // 9. RESPONSIVE HANDLING
+        // ─────────────────────────────────────
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ─────────────────────────────────────
+        // 10. KEYBOARD SHORTCUTS
+        // ─────────────────────────────────────
+        window.addEventListener('keydown', (event) => {
+            switch (event.key.toLowerCase()) {
+                case 'r':
+                    // Reset camera
+                    camera.position.set(0, 0.4, 8.5);
+                    controls.target.set(0, 0.05, 0);
+                    controls.update();
+                    break;
+                case 'f':
+                    // Front view
+                    camera.position.set(0, 0.1, 7);
+                    controls.target.set(0, 0.05, 0);
+                    controls.update();
+                    break;
+                case 't':
+                    // Top-down-ish view
+                    camera.position.set(0, 6, 2);
+                    controls.target.set(0, 0, 0);
+                    controls.update();
+                    break;
+                case 's':
+                    // Side view
+                    camera.position.set(7, 0.2, 0.5);
+                    controls.target.set(0, 0.05, 0);
+                    controls.update();
+                    break;
+                default:
+                    break;
+            }
+        });
+
+        // ─────────────────────────────────────
+        // 11. START
+        // ─────────────────────────────────────
+        // Initial render before animation starts
+        renderer.render(scene, camera);
+
+        // Kick off animation loop
+        requestAnimationFrame(animate);
+
+        // ─────────────────────────────────────
+        // 12. CONSOLE ARTIFACT INFO
+        // ─────────────────────────────────────
+        console.log(`
+        ╔══════════════════════════════════════╗
+        ║   🧵 SWAHILI KANGA TEXTILE ARTIFACT ║
+        ╠══════════════════════════════════════╣
+        ║  Proverb: "MPAJI NI MUNGU"         ║
+        ║  (The Giver is God / God is the    ║
+        ║   Provider)                        ║
+        ║                                    ║
+        ║  🖱  Drag  → Rotate               ║
+        ║  🔍 Scroll → Zoom                 ║
+        ║  ✋ Right-drag → Pan              ║
+        ║  ⌨  R → Reset view               ║
+        ║  ⌨  F → Front view               ║
+        ║  ⌨  T → Top view                 ║
+        ║  ⌨  S → Side view                ║
+        ║                                    ║
+        ║  Canvas-generated authentic        ║
+        ║  kanga pattern with:              ║
+        ║  • Geometric diamond border       ║
+        ║  • Central medallion motifs       ║
+        ║  • Corner rosette ornaments       ║
+        ║  • Proverb text band              ║
+        ║  • Subtle fabric texture          ║
+        ║  • Real-time cloth wave physics   ║
+        ╚══════════════════════════════════════╝
+          `);
+    </script>
+</body>
+</html>
